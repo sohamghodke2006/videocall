@@ -1,7 +1,9 @@
 import httpStatus from "http-status";
 import {User} from "../models/User.model";
 import bcrypt, {hash} from "bcrypt";
+import crypto from "crypto";
 
+// Login
 const login = async (req, res) => {
     const { username, password } = req.body;
 
@@ -30,6 +32,7 @@ const login = async (req, res) => {
     }
 }
 
+// Register
 const register = async (req, res) => {
     const { username, email, password } = req.body;
     try {
@@ -49,3 +52,5 @@ const register = async (req, res) => {
         res.json({message: `Something went wrong: ${e.message}`});
     }
 }
+
+export { login, register };
