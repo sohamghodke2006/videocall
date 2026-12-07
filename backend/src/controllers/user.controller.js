@@ -1,5 +1,5 @@
 import httpStatus from "http-status";
-import {User} from "../models/User.model";
+import {User} from "../models/user.model.js";
 import bcrypt, {hash} from "bcrypt";
 import crypto from "crypto";
 
@@ -34,22 +34,22 @@ const login = async (req, res) => {
 
 // Register
 const register = async (req, res) => {
-    const { username, email, password } = req.body;
+    const { name, username, password } = req.body;
     try {
         const existingUser = await User.findOne({ username });
-        if(existingUser) {
-            return res.status(httpStatus.FOUND).json({message: "User already exists"});
+        if (existingUser) {
+            return res.status(httpStatus.CONFLICT).json({message: "User already exists"});
         }
         const hashedPassword = await bcrypt.hash(password, 10);
         const newUser = new User({
             name: name,
             username: username,
-            password: hashedPassword,
+            password: hashedPassword
         });
         await newUser.save();
-        res.status(httpStatus.CREATED).json({message: "User Registered Successfully"});
-    } catch(e) {
-        res.json({message: `Something went wrong: ${e.message}`});
+        res.status(httpStatus.CREATED).json({ message: "User Registered" })
+    } catch (e) {
+        return res.status(httpStatus.INTERNAL_SERVER_ERROR).json({ message: `Something went wrong: ${e.message}` });
     }
 }
 
