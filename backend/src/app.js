@@ -15,6 +15,9 @@ import {connectToSocket} from "./controllers/socketManager.js";
 import cors from "cors";
 import userRoutes from "./routes/users.routes.js";
 
+import dotenv from "dotenv";
+dotenv.config();
+
 const app = express();
 const server = createServer(app);
 const io = connectToSocket(server);
@@ -28,7 +31,7 @@ app.use("/api/v1/users", userRoutes);
 
 const start = async () => {
     app.set("mongo_user")
-    const connectionDb = await mongoose.connect("mongodb+srv://sohamghodke2006_db_user:SohamG2006@cluster0.ihhc4kr.mongodb.net/");
+    const connectionDb = await mongoose.connect(process.env.MONGO_URL);
     console.log(`MONGO Connected to DB Host: ${connectionDb.connection.host}`);
     server.listen(app.get("port"), () => {
         console.log("LISTENING ON PORT " + app.get("port"));
