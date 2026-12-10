@@ -1,6 +1,9 @@
+
+import mongoose from "mongoose";
+
 const meetingSchema = new mongoose.Schema({
     user_id: {
-        tyepe: String
+        type: String
     },
     meetingCode: {
         type: String,
@@ -15,4 +18,4 @@ const meetingSchema = new mongoose.Schema({
 
 const Meeting = mongoose.model("Meeting", meetingSchema);
 
-export {Meeting};
+export { Meeting };
