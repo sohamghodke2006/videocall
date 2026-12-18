@@ -1,0 +1,168 @@
+/* ---------- Auth page (Sign In / Sign Up) ---------- */
+.authPage {
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background:
+    linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.55)),
+    url("/background.png");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.authCard {
+  width: 100%;
+  max-width: 440px;
+  padding: 2.2rem 2rem 1.8rem;
+  background: rgba(255, 255, 255, 0.96);
+  border-radius: 24px;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: authFadeUp 0.6s ease both;
+}
+
+/* Logo badge */
+.authLogo {
+  width: 58px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  color: #fff;
+  background: linear-gradient(135deg, #FF9839, #D97500);
+  box-shadow: 0 8px 20px rgba(217, 117, 0, 0.45);
+  margin-bottom: 1rem;
+}
+
+.authTitle {
+  margin: 0;
+  font-size: 1.8rem;
+  font-weight: 700;
+  color: #1c1c1c;
+}
+
+.authSubtitle {
+  margin: 0.4rem 0 1.4rem;
+  font-size: 0.98rem;
+  color: #6b6b6b;
+  text-align: center;
+}
+
+/* Sign In / Sign Up segmented toggle */
+.authToggle {
+  width: 100%;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: #f1f1f1;
+  border-radius: 999px;
+  margin-bottom: 0.6rem;
+}
+
+.authToggle button {
+  flex: 1;
+  padding: 0.65rem 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: #666;
+  cursor: pointer;
+  transition: background 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.authToggle button:hover {
+  color: #D97500;
+}
+
+.authToggle button.active {
+  color: #fff;
+  background: linear-gradient(135deg, #FF9839, #D97500);
+  box-shadow: 0 4px 12px rgba(217, 117, 0, 0.4);
+}
+
+/* Form */
+.authForm {
+  width: 100%;
+}
+
+.authCard .MuiOutlinedInput-root {
+  border-radius: 12px;
+  background: #fafafa;
+}
+
+.authError {
+  margin-top: 0.8rem !important;
+  border-radius: 12px !important;
+}
+
+.authCard .authSubmit.MuiButton-root {
+  margin-top: 1.4rem;
+  padding: 0.85rem 0;
+  border-radius: 999px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  text-transform: none;
+  background: linear-gradient(135deg, #FF9839, #D97500);
+  box-shadow: 0 8px 20px rgba(217, 117, 0, 0.45);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.authCard .authSubmit.MuiButton-root:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px rgba(217, 117, 0, 0.6);
+}
+
+.authCard .authSubmit.MuiButton-root.Mui-disabled {
+  background: #e0e0e0;
+  box-shadow: none;
+  color: #999;
+}
+
+/* Footer links */
+.authFooter {
+  margin-top: 1.4rem;
+  font-size: 0.95rem;
+  color: #6b6b6b;
+  text-align: center;
+}
+
+.authFooter button,
+.authFooter a {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: #D97500;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.authFooter button:hover,
+.authFooter a:hover {
+  text-decoration: underline;
+}
+
+.authBack {
+  margin-top: 0.6rem;
+}
+
+@keyframes authFadeUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 480px) {
+  .authPage { padding: 0.8rem; }
+  .authCard { padding: 1.8rem 1.2rem 1.4rem; border-radius: 20px; }
+  .authTitle { font-size: 1.5rem; }
+}
