@@ -2,7 +2,8 @@ import axios from "axios";
 import httpStatus from "http-status";
 import { createContext, useContext, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import server from "../environment";
+// import server from "../environment";
+const server = "http://localhost:3000";
 
 
 export const AuthContext = createContext({});
@@ -95,4 +96,4 @@ export const AuthProvider = ({ children }) => {
         </AuthContext.Provider>
     )
 
-}  
+}

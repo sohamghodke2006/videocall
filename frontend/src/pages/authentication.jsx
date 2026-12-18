@@ -60,7 +60,7 @@ export default function Authentication() {
                     sm={4}
                     md={7}
                     sx={{
-                        backgroundImage: 'url(https://source.unsplash.com/random?wallpapers)',
+                        backgroundImage: '',
                         backgroundRepeat: 'no-repeat',
                         backgroundColor: (t) =>
                             t.palette.mode === 'light' ? t.palette.grey[50] : t.palette.grey[900],
@@ -84,12 +84,8 @@ export default function Authentication() {
 
 
                         <div>
-                            <Button variant={formState === 0 ? "contained" : ""} onClick={() => { setFormState(0) }}>
-                                Sign In
-                            </Button>
-                            <Button variant={formState === 1 ? "contained" : ""} onClick={() => { setFormState(1) }}>
-                                Sign Up
-                            </Button>
+                            <Button variant={formState === 0 ? "contained" : "outlined"} onClick={() => setFormState(0)}>Sign In</Button>
+                            <Button variant={formState === 1 ? "contained" : "outlined"} onClick={() => setFormState(1)}>Sign Up</Button>
                         </div>
 
                         <Box component="form" noValidate sx={{ mt: 1 }}>
