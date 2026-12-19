@@ -1,0 +1,171 @@
+/* =====================================================
+   History page styles  ->  src/styles/history.css
+   Scoped under .historyPage so other pages are untouched.
+   ===================================================== */
+
+.historyPage {
+  --primary: #D97500;
+  --accent: #FF9839;
+  --transition: 0.25s ease;
+
+  min-height: 100vh;
+  width: 100%;
+  color: #fff;
+  background:
+    linear-gradient(rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0.62)),
+    url("/background.png") center / cover no-repeat fixed;
+}
+
+/* ---------- Header ---------- */
+.historyPage .historyHeader {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.9rem 2rem;
+  background: rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+}
+
+/* Home icon button */
+.historyPage .historyHeader .MuiIconButton-root {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  transition: background var(--transition), color var(--transition), transform var(--transition);
+}
+
+.historyPage .historyHeader .MuiIconButton-root:hover {
+  color: var(--accent);
+  background: rgba(255, 255, 255, 0.22);
+  transform: translateY(-2px);
+}
+
+.historyPage .historyHeader h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  background: linear-gradient(90deg, #fff, var(--accent));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.historyPage .historyCount {
+  margin-left: auto;
+  padding: 0.3rem 0.9rem;
+  font-size: 0.85rem;
+  color: var(--accent);
+  background: rgba(255, 152, 57, 0.12);
+  border: 1px solid rgba(255, 152, 57, 0.4);
+  border-radius: 999px;
+}
+
+/* ---------- List of meetings ---------- */
+.historyPage .historyList {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 2.5rem 2rem 3rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 1.2rem;
+}
+
+/* ---------- Meeting card (MUI Card) ---------- */
+.historyPage .MuiCard-root {
+  position: relative;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 18px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  animation: historyFadeUp 0.5s ease both;
+  transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
+}
+
+/* Orange accent strip on the left */
+.historyPage .MuiCard-root::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  background: linear-gradient(180deg, var(--accent), var(--primary));
+}
+
+.historyPage .MuiCard-root:hover {
+  transform: translateY(-4px);
+  border-color: rgba(255, 152, 57, 0.6);
+  box-shadow: 0 18px 40px rgba(217, 117, 0, 0.3);
+}
+
+.historyPage .MuiCardContent-root {
+  padding: 1.3rem 1.5rem 1.3rem 1.8rem;
+}
+
+/* Code line (first Typography) */
+.historyPage .MuiCardContent-root .MuiTypography-root:first-of-type {
+  margin-bottom: 0.7rem;
+  font-size: 1.1rem !important;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  color: #fff;
+}
+
+/* Date line (second Typography) */
+.historyPage .MuiCardContent-root .MuiTypography-root:nth-of-type(2) {
+  margin-bottom: 0 !important;
+  font-size: 0.95rem;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* ---------- Empty state ---------- */
+.historyPage .historyEmpty {
+  grid-column: 1 / -1;
+  padding: 4rem 1rem;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.historyPage .historyEmpty h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.6rem;
+  color: #fff;
+}
+
+/* ---------- Animation ---------- */
+@keyframes historyFadeUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+  .historyPage .historyHeader {
+    padding: 0.7rem 1rem;
+  }
+
+  .historyPage .historyHeader h2 {
+    font-size: 1.2rem;
+  }
+
+  .historyPage .historyList {
+    padding: 1.5rem 1rem 2rem;
+    gap: 1rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .historyPage .historyList {
+    grid-template-columns: 1fr;
+  }
+}
