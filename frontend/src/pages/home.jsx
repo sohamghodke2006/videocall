@@ -1,7 +1,7 @@
 import React, { useContext, useState } from 'react'
 import withAuth from '../utils/withAuth'
 import { useNavigate } from 'react-router-dom'
-import "../App.css";
+import "../styles/home.css";
 import { Button, IconButton, TextField } from '@mui/material';
 import RestoreIcon from '@mui/icons-material/Restore';
 import { AuthContext } from '../contexts/AuthContext';
@@ -13,14 +13,15 @@ function HomeComponent() {
     const [meetingCode, setMeetingCode] = useState("");
 
 
-    const {addToUserHistory} = useContext(AuthContext);
+    const { addToUserHistory } = useContext(AuthContext);
     let handleJoinVideoCall = async () => {
+        if (!meetingCode.trim()) return;
         await addToUserHistory(meetingCode)
         navigate(`/${meetingCode}`)
     }
 
     return (
-        <>
+        <div className="homePage">
 
             <div className="navBar">
 
@@ -37,7 +38,7 @@ function HomeComponent() {
                     }>
                         <RestoreIcon />
                     </IconButton>
-                    <p>History</p>
+                    <p onClick={() => navigate("/history")} style={{ cursor: "pointer" }}>History</p>
 
                     <Button onClick={() => {
                         localStorage.removeItem("token")
@@ -68,7 +69,7 @@ function HomeComponent() {
                     <img srcSet='/logo3.png' alt="" />
                 </div>
             </div>
-        </>
+        </div>
     )
 }
 
