@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import VideocamIcon from '@mui/icons-material/Videocam';
@@ -24,65 +24,192 @@ const ICE_CONFIG = {
     ],
 };
 
-// One remote participant's video
-function RemoteVideo({ stream }) {
+/* "Soham Ghodke" -> "SG", "Soham" -> "S" */
+const getInitials = (name = '') => {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return '?';
+    if (parts.length === 1) return parts[0][0].toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+};
+
+/* Picks the arrangement (columns x rows, 16:9 or 3:4) that gives the biggest tiles.
+   All tiles get exactly the same size, and the last row is centered by CSS. */
+function bestTileSize(n, W, H, gap) {
+    if (!W || !H || n < 1) return { w: 320, h: 180 };
+    const MAX_W = 1100;
+    let best = { w: 0, h: 0, area: 0 };
+
+    // wide screens: always 16:9. Tall screens (phones): also allow portrait 3:4 tiles.
+    const ratios = W >= H ? [16 / 9] : [16 / 9, 3 / 4];
+
+    for (const ratio of ratios) {
+        for (let cols = 1; cols <= n; cols++) {
+            const rows = Math.ceil(n / cols);
+            let w = (W - gap * (cols - 1)) / cols;
+            let h = w / ratio;
+            const maxH = (H - gap * (rows - 1)) / rows;
+            if (h > maxH) { h = maxH; w = h * ratio; }
+            if (w > MAX_W) { w = MAX_W; h = w / ratio; }
+            if (w * h > best.area) best = { w, h, area: w * h };
+        }
+    }
+    return { w: Math.floor(best.w), h: Math.floor(best.h) };
+}
+
+/* Ask for camera + mic. If one of them fails, still try the other one. */
+async function acquireMedia() {
+    const gum = (c) => navigator.mediaDevices.getUserMedia(c);
+
+    try {
+        return { stream: await gum({ video: true, audio: true }), error: '' };
+    } catch (err) {
+        console.log('Media error:', err);
+    }
+
+    const tracks = [];
+    const problems = [];
+    try { tracks.push(...(await gum({ audio: true })).getTracks()); } catch { problems.push('microphone'); }
+    try { tracks.push(...(await gum({ video: true })).getTracks()); } catch { problems.push('camera'); }
+
+    return {
+        stream: tracks.length ? new MediaStream(tracks) : null,
+        error: problems.length
+            ? `Could not access your ${problems.join(' and ')}. It may be blocked, or in use by another app or browser. You can still join and see/hear others.`
+            : '',
+    };
+}
+
+/* A <video> that follows a MediaStream */
+function StreamVideo({ stream, muted = false, className = '' }) {
     const ref = useRef(null);
     useEffect(() => {
-        if (ref.current) ref.current.srcObject = stream;
+        if (ref.current) ref.current.srcObject = stream || null;
     }, [stream]);
-    return <video ref={ref} autoPlay playsInline />;
+    return <video ref={ref} className={className} autoPlay playsInline muted={muted} />;
+}
+
+/* One participant (me or somebody else) */
+function Tile({ name, stream, local, micOn, camOn, sharing, mirror, style }) {
+    const showVideo = !!stream && (sharing || camOn);
+    return (
+        <div className={`videoTile ${sharing ? 'presenting' : ''}`} style={style}>
+            {/* the <video> stays mounted (just hidden) so remote audio keeps playing */}
+            <StreamVideo
+                stream={stream}
+                muted={local}
+                className={`${showVideo ? '' : 'videoHidden'} ${mirror ? 'mirror' : ''}`}
+            />
+
+            {!showVideo && (
+                <div className="avatarWrap">
+                    <div className="avatar">{getInitials(name)}</div>
+                </div>
+            )}
+
+            {sharing && (
+                <span className="presentBadge">
+                    <ScreenShareIcon fontSize="inherit" /> Presenting
+                </span>
+            )}
+
+            <div className="tileInfo">
+                <span className="tileName">{name}{local ? ' (You)' : ''}</span>
+                <span className={`statusIcon ${micOn ? 'on' : 'off'}`} title={micOn ? 'Mic on' : 'Mic off'}>
+                    {micOn ? <MicIcon fontSize="inherit" /> : <MicOffIcon fontSize="inherit" />}
+                </span>
+                <span className={`statusIcon ${camOn ? 'on' : 'off'}`} title={camOn ? 'Camera on' : 'Camera off'}>
+                    {camOn ? <VideocamIcon fontSize="inherit" /> : <VideocamOffIcon fontSize="inherit" />}
+                </span>
+            </div>
+        </div>
+    );
 }
 
 export default function VideoMeet() {
     const { url } = useParams();
     const navigate = useNavigate();
 
-    const localVideoRef = useRef(null);
-    const streamRef = useRef(null);         // my camera + mic
+    const streamRef = useRef(null);          // my camera + mic
+    const fallbackStreamRef = useRef(null);  // empty stream, used when I have no camera/mic
     const screenTrackRef = useRef(null);
     const socketRef = useRef(null);
     const socketIdRef = useRef(null);
-    const peersRef = useRef({});            // socketId -> RTCPeerConnection
-    const pendingIceRef = useRef({});       // socketId -> ICE candidates that arrived too early
+    const peersRef = useRef({});             // socketId -> RTCPeerConnection
+    const pendingIceRef = useRef({});        // ICE candidates that arrived too early
     const showChatRef = useRef(false);
     const chatEndRef = useRef(null);
+    // what I tell everybody else about myself
+    const myInfoRef = useRef({ name: '', micOn: true, camOn: true, sharing: false });
 
     const [inLobby, setInLobby] = useState(true);
     const [mediaChecked, setMediaChecked] = useState(false);
+    const [mediaError, setMediaError] = useState('');
     const [username, setUsername] = useState('');
+    const [localStream, setLocalStream] = useState(null);
+    const [screenStream, setScreenStream] = useState(null);
     const [micOn, setMicOn] = useState(true);
     const [camOn, setCamOn] = useState(true);
     const [sharing, setSharing] = useState(false);
+
+    const [peerIds, setPeerIds] = useState([]);          // everybody else in the room
+    const [peerInfo, setPeerInfo] = useState({});        // id -> { name, micOn, camOn, sharing }
+    const [remoteStreams, setRemoteStreams] = useState({}); // id -> MediaStream
+
     const [showChat, setShowChat] = useState(false);
     const [messages, setMessages] = useState([]);
     const [newMessage, setNewMessage] = useState('');
     const [unread, setUnread] = useState(0);
     const [copied, setCopied] = useState(false);
-    const [remoteVideos, setRemoteVideos] = useState([]); // [{ id, stream }]
+
+    // size of the area available for the video grid
+    const [gridEl, setGridEl] = useState(null);
+    const [gridBox, setGridBox] = useState(null);
+
+    useLayoutEffect(() => {
+        if (!gridEl) return;
+        const measure = () => {
+            const cs = getComputedStyle(gridEl);
+            const W = Math.round(gridEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+            const H = Math.round(gridEl.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
+            const gap = parseFloat(cs.columnGap) || 12;
+            setGridBox((p) => (p && p.W === W && p.H === H && p.gap === gap ? p : { W, H, gap }));
+        };
+        measure();
+        const ro = new ResizeObserver(measure);
+        ro.observe(gridEl);
+        return () => ro.disconnect();
+    }, [gridEl]);
+
+    const hasAudio = !!localStream?.getAudioTracks().length;
+    const hasVideo = !!localStream?.getVideoTracks().length;
+    const canShare = !!navigator.mediaDevices?.getDisplayMedia;
 
     /* ---------- camera + mic ---------- */
     useEffect(() => {
         let cancelled = false;
 
-        navigator.mediaDevices
-            .getUserMedia({ video: true, audio: true })
-            .then((stream) => {
-                if (cancelled) {
-                    stream.getTracks().forEach((t) => t.stop());
-                    return;
-                }
-                streamRef.current = stream;
-                if (localVideoRef.current) localVideoRef.current.srcObject = stream;
-                setMediaChecked(true);
-            })
-            .catch((err) => {
-                console.log('Media error:', err);
-                if (!cancelled) setMediaChecked(true); // allow joining without camera
-            });
+        acquireMedia().then(({ stream, error }) => {
+            if (cancelled) {
+                stream?.getTracks().forEach((t) => t.stop());
+                return;
+            }
+            streamRef.current = stream;
+            setLocalStream(stream);
+
+            const a = !!stream?.getAudioTracks().length;
+            const v = !!stream?.getVideoTracks().length;
+            setMicOn(a);
+            setCamOn(v);
+            myInfoRef.current = { ...myInfoRef.current, micOn: a, camOn: v };
+
+            setMediaError(error);
+            setMediaChecked(true);
+        });
 
         return () => {
             cancelled = true;
             streamRef.current?.getTracks().forEach((t) => t.stop());
+            streamRef.current = null;
         };
     }, []);
 
@@ -95,26 +222,26 @@ export default function VideoMeet() {
         };
     }, []);
 
-    // re-attach my video when the <video> element changes (lobby -> room)
-    useEffect(() => {
-        if (localVideoRef.current && streamRef.current) {
-            localVideoRef.current.srcObject = sharing && screenTrackRef.current
-                ? new MediaStream([screenTrackRef.current])
-                : streamRef.current;
-        }
-    }, [inLobby]);
-
     useEffect(() => {
         chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages, showChat]);
 
+    /* ---------- tell others about my mic / camera / sharing state ---------- */
+    const sendInfo = (toId) => {
+        socketRef.current?.emit('signal', toId, JSON.stringify({ info: myInfoRef.current }));
+    };
+
+    const broadcastInfo = () => {
+        Object.keys(peersRef.current).forEach(sendInfo);
+    };
+
     /* ---------- WebRTC helpers ---------- */
-    const addRemoteStream = (id, stream) => {
-        setRemoteVideos((prev) =>
-            prev.some((v) => v.id === id)
-                ? prev.map((v) => (v.id === id ? { ...v, stream } : v))
-                : [...prev, { id, stream }]
-        );
+    const replaceVideoTrack = (track) => {
+        Object.values(peersRef.current).forEach((pc) => {
+            pc.getTransceivers()
+                .filter((t) => t.receiver.track.kind === 'video')
+                .forEach((t) => t.sender.replaceTrack(track));
+        });
     };
 
     const createPeer = (id) => {
@@ -129,21 +256,29 @@ export default function VideoMeet() {
         };
 
         pc.ontrack = (e) => {
-            if (e.streams && e.streams[0]) addRemoteStream(id, e.streams[0]);
+            const stream = e.streams && e.streams[0];
+            if (stream) {
+                setRemoteStreams((prev) => (prev[id] === stream ? prev : { ...prev, [id]: stream }));
+            }
         };
 
-        const stream = streamRef.current;
-        if (stream) {
-            stream.getTracks().forEach((t) => pc.addTrack(t, stream));
-            // if I am currently sharing my screen, new people should see the screen
-            if (screenTrackRef.current) {
-                const sender = pc.getSenders().find((s) => s.track && s.track.kind === 'video');
-                sender?.replaceTrack(screenTrackRef.current);
-            }
-        } else {
-            // no camera/mic: still be able to receive
-            pc.addTransceiver('audio', { direction: 'recvonly' });
-            pc.addTransceiver('video', { direction: 'recvonly' });
+        // Always have one audio and one video "slot", even without a camera or mic,
+        // so that screen sharing and the other person's video still work.
+        if (!streamRef.current && !fallbackStreamRef.current) {
+            fallbackStreamRef.current = new MediaStream();
+        }
+        const stream = streamRef.current || fallbackStreamRef.current;
+        ['audio', 'video'].forEach((kind) => {
+            const track = streamRef.current?.getTracks().find((t) => t.kind === kind);
+            if (track) pc.addTrack(track, stream);
+            else pc.addTransceiver(kind, { direction: 'sendrecv', streams: [stream] });
+        });
+
+        // if I am presenting right now, the new person should see my screen
+        if (screenTrackRef.current) {
+            pc.getTransceivers()
+                .filter((t) => t.receiver.track.kind === 'video')
+                .forEach((t) => t.sender.replaceTrack(screenTrackRef.current));
         }
 
         peersRef.current[id] = pc;
@@ -151,15 +286,17 @@ export default function VideoMeet() {
     };
 
     const handleUserJoined = (joinedId, clients) => {
-        // make a connection object for everybody else in the room
-        clients.forEach((clientId) => {
-            if (clientId !== socketIdRef.current) createPeer(clientId);
+        const others = clients.filter((c) => c !== socketIdRef.current);
+        setPeerIds(others);
+
+        others.forEach((clientId) => {
+            createPeer(clientId);
+            sendInfo(clientId); // introduce myself: name + mic/cam status
         });
 
         // I am the new user -> I send an offer to everybody already there
         if (joinedId === socketIdRef.current) {
-            clients.forEach(async (clientId) => {
-                if (clientId === socketIdRef.current) return;
+            others.forEach(async (clientId) => {
                 const pc = peersRef.current[clientId];
                 try {
                     const offer = await pc.createOffer();
@@ -178,13 +315,19 @@ export default function VideoMeet() {
 
     const handleSignal = async (fromId, message) => {
         const signal = JSON.parse(message);
+
+        // somebody told us their name / mic / camera / sharing status
+        if (signal.info) {
+            setPeerInfo((prev) => ({ ...prev, [fromId]: signal.info }));
+            return;
+        }
+
         const pc = peersRef.current[fromId] || createPeer(fromId);
 
         try {
             if (signal.sdp) {
                 await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
 
-                // apply ICE candidates that arrived before the description
                 const queued = pendingIceRef.current[fromId] || [];
                 for (const c of queued) await pc.addIceCandidate(c);
                 pendingIceRef.current[fromId] = [];
@@ -214,7 +357,9 @@ export default function VideoMeet() {
         peersRef.current[id]?.close();
         delete peersRef.current[id];
         delete pendingIceRef.current[id];
-        setRemoteVideos((prev) => prev.filter((v) => v.id !== id));
+        setPeerIds((prev) => prev.filter((p) => p !== id));
+        setPeerInfo((prev) => { const { [id]: _x, ...rest } = prev; return rest; });
+        setRemoteStreams((prev) => { const { [id]: _x, ...rest } = prev; return rest; });
     };
 
     const handleChat = (data, sender, senderId) => {
@@ -226,6 +371,8 @@ export default function VideoMeet() {
     /* ---------- join the room ---------- */
     const joinMeeting = () => {
         if (!username.trim()) return;
+
+        myInfoRef.current = { ...myInfoRef.current, name: username.trim() };
 
         const socket = io(SERVER_URL);
         socketRef.current = socket;
@@ -245,29 +392,34 @@ export default function VideoMeet() {
 
     /* ---------- controls ---------- */
     const toggleMic = () => {
-        streamRef.current?.getAudioTracks().forEach((t) => (t.enabled = !micOn));
-        setMicOn(!micOn);
+        const tracks = streamRef.current?.getAudioTracks() || [];
+        if (!tracks.length) return;
+        const next = !micOn;
+        tracks.forEach((t) => (t.enabled = next));
+        setMicOn(next);
+        myInfoRef.current.micOn = next;
+        broadcastInfo();
     };
 
     const toggleCam = () => {
-        streamRef.current?.getVideoTracks().forEach((t) => (t.enabled = !camOn));
-        setCamOn(!camOn);
-    };
-
-    const replaceVideoTrack = (track) => {
-        Object.values(peersRef.current).forEach((pc) => {
-            const sender = pc.getSenders().find((s) => s.track && s.track.kind === 'video');
-            sender?.replaceTrack(track);
-        });
+        const tracks = streamRef.current?.getVideoTracks() || [];
+        if (!tracks.length) return;
+        const next = !camOn;
+        tracks.forEach((t) => (t.enabled = next));
+        setCamOn(next);
+        myInfoRef.current.camOn = next;
+        broadcastInfo();
     };
 
     const stopScreen = () => {
-        screenTrackRef.current?.stop();
+        if (!screenTrackRef.current) return;
+        screenTrackRef.current.stop();
         screenTrackRef.current = null;
-        const cam = streamRef.current?.getVideoTracks()[0];
-        if (cam) replaceVideoTrack(cam);
-        if (localVideoRef.current) localVideoRef.current.srcObject = streamRef.current;
+        replaceVideoTrack(streamRef.current?.getVideoTracks()[0] || null);
+        setScreenStream(null);
         setSharing(false);
+        myInfoRef.current.sharing = false;
+        broadcastInfo();
     };
 
     const toggleScreen = async () => {
@@ -280,8 +432,10 @@ export default function VideoMeet() {
             const track = screen.getVideoTracks()[0];
             screenTrackRef.current = track;
             replaceVideoTrack(track);
-            if (localVideoRef.current) localVideoRef.current.srcObject = screen;
+            setScreenStream(screen);
             setSharing(true);
+            myInfoRef.current.sharing = true;
+            broadcastInfo();
             track.onended = stopScreen; // user clicked the browser's "Stop sharing"
         } catch (err) {
             console.log(err);
@@ -328,12 +482,14 @@ export default function VideoMeet() {
 
                         <input
                             className="lobbyInput"
-                            placeholder="Your name"
+                            placeholder="Your name (e.g. Soham Ghodke)"
                             value={username}
                             onChange={(e) => setUsername(e.target.value)}
                             onKeyDown={(e) => e.key === 'Enter' && mediaChecked && joinMeeting()}
                             autoFocus
                         />
+
+                        {mediaError && <p className="mediaWarning">{mediaError}</p>}
 
                         <button
                             className="primaryBtn"
@@ -345,7 +501,12 @@ export default function VideoMeet() {
                     </div>
 
                     <div className="lobbyPreview">
-                        <video ref={localVideoRef} autoPlay muted playsInline />
+                        <StreamVideo stream={localStream} muted className={hasVideo ? '' : 'videoHidden'} />
+                        {mediaChecked && !hasVideo && (
+                            <div className="avatarWrap">
+                                <div className="avatar">{getInitials(username || 'You')}</div>
+                            </div>
+                        )}
                         <span className="previewLabel">{username || 'You'}</span>
                     </div>
                 </div>
@@ -354,12 +515,60 @@ export default function VideoMeet() {
     }
 
     /* ---------------- Meeting room ---------------- */
+    const tiles = [
+        {
+            id: 'me',
+            name: username.trim(),
+            stream: screenStream || localStream,
+            local: true,
+            micOn,
+            camOn,
+            sharing,
+            mirror: !sharing,
+        },
+        ...peerIds.map((id) => {
+            const info = peerInfo[id] || {};
+            return {
+                id,
+                name: info.name || 'Guest',
+                stream: remoteStreams[id],
+                local: false,
+                micOn: info.micOn ?? true,
+                camOn: info.camOn ?? true,
+                sharing: !!info.sharing,
+                mirror: false,
+            };
+        }),
+    ];
+
+    const presenter = tiles.find((t) => t.sharing);
+    const count = tiles.length;
+
+    // every tile gets the same size, chosen to fill the available space
+    const tileSize = bestTileSize(count, gridBox?.W, gridBox?.H, gridBox?.gap ?? 12);
+    const gridTileStyle = { width: tileSize.w, height: tileSize.h };
+
+    const renderTile = (t, style) => (
+        <Tile
+            key={t.id}
+            style={style}
+            name={t.name}
+            stream={t.stream}
+            local={t.local}
+            micOn={t.micOn}
+            camOn={t.camOn}
+            sharing={t.sharing}
+            mirror={t.mirror}
+        />
+    );
+
     return (
         <div className="meetPage">
             <div className="room">
                 <div className="roomTopBar">
                     <div className="roomTitle">
                         <VideocamIcon sx={{ color: '#FF9839' }} /> Video Call
+                        <span className="participantCount">{count} in call</span>
                     </div>
                     <button className="copyBtn" onClick={copyLink}>
                         <ContentCopyIcon fontSize="small" />
@@ -368,20 +577,25 @@ export default function VideoMeet() {
                 </div>
 
                 <div className="roomBody">
-                    <div className="videoGrid">
-                        {remoteVideos.length === 0 ? (
-                            <div className="emptyState">
-                                <h3>Waiting for others to join...</h3>
-                                <p>Share the room link so people can join you.</p>
+                    {count === 1 && (
+                        <div className="waitingHint">
+                            Waiting for others to join... share the room link.
+                        </div>
+                    )}
+
+                    {presenter ? (
+                        /* someone is presenting: big stage + small strip of everybody else */
+                        <div className="stage">
+                            <div className="stageMain">{renderTile(presenter)}</div>
+                            <div className="stageStrip">
+                                {tiles.filter((t) => t.id !== presenter.id).map((t) => renderTile(t))}
                             </div>
-                        ) : (
-                            remoteVideos.map((v) => (
-                                <div className="videoTile" key={v.id}>
-                                    <RemoteVideo stream={v.stream} />
-                                </div>
-                            ))
-                        )}
-                    </div>
+                        </div>
+                    ) : (
+                        <div className="videoGrid" ref={setGridEl}>
+                            {tiles.map((t) => renderTile(t, gridTileStyle))}
+                        </div>
+                    )}
 
                     {showChat && (
                         <div className="chatPanel">
@@ -414,26 +628,35 @@ export default function VideoMeet() {
                     )}
                 </div>
 
-                {/* Your own video */}
-                <video
-                    className={`localVideo ${sharing ? 'sharing' : ''}`}
-                    ref={localVideoRef}
-                    autoPlay
-                    muted
-                    playsInline
-                />
-
                 {/* Controls */}
                 <div className="controls">
-                    <button className={`ctrlBtn ${micOn ? '' : 'off'}`} onClick={toggleMic} aria-label="Toggle microphone">
+                    <button
+                        className={`ctrlBtn ${micOn ? '' : 'off'}`}
+                        onClick={toggleMic}
+                        disabled={!hasAudio}
+                        title={hasAudio ? 'Microphone' : 'No microphone available'}
+                        aria-label="Toggle microphone"
+                    >
                         {micOn ? <MicIcon /> : <MicOffIcon />}
                     </button>
-                    <button className={`ctrlBtn ${camOn ? '' : 'off'}`} onClick={toggleCam} aria-label="Toggle camera">
+                    <button
+                        className={`ctrlBtn ${camOn ? '' : 'off'}`}
+                        onClick={toggleCam}
+                        disabled={!hasVideo}
+                        title={hasVideo ? 'Camera' : 'No camera available'}
+                        aria-label="Toggle camera"
+                    >
                         {camOn ? <VideocamIcon /> : <VideocamOffIcon />}
                     </button>
-                    <button className={`ctrlBtn ${sharing ? 'active' : ''}`} onClick={toggleScreen} aria-label="Share screen">
-                        {sharing ? <StopScreenShareIcon /> : <ScreenShareIcon />}
-                    </button>
+                    {canShare && (
+                        <button
+                            className={`ctrlBtn ${sharing ? 'active' : ''}`}
+                            onClick={toggleScreen}
+                            aria-label="Share screen"
+                        >
+                            {sharing ? <StopScreenShareIcon /> : <ScreenShareIcon />}
+                        </button>
+                    )}
                     <button className={`ctrlBtn ${showChat ? 'active' : ''}`} onClick={toggleChat} aria-label="Toggle chat">
                         <ChatIcon />
                         {unread > 0 && <span className="badge">{unread}</span>}

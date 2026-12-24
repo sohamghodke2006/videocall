@@ -193,20 +193,29 @@
   min-height: 0;
 }
 
-/* Remote videos grid */
+/* ===== Participants ===== */
+/* Normal layout: every tile has the same size (set from the JSX),
+   tiles wrap into rows and each row, including the last one, is centered */
 .videoGrid {
   flex: 1;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 1rem;
-  padding: 1rem 1rem 6.5rem;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-content: center;
+  gap: 12px;
+  padding: 1rem 1rem 6.5rem;
+  overflow: hidden;
 }
 
 .videoTile {
+  box-sizing: border-box; /* border must not make the tile wider than its set size */
   position: relative;
-  aspect-ratio: 16 / 9;
-  background: #000;
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  container-type: size; /* lets the avatar scale with the tile */
+  background: #15171d;
   border-radius: 18px;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -214,41 +223,199 @@
 }
 
 .videoTile video {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.emptyState {
-  grid-column: 1 / -1;
-  text-align: center;
-  padding: 3rem 1rem;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.emptyState h3 {
-  margin: 0 0 0.4rem;
-  font-size: 1.5rem;
-  color: #fff;
-}
-
-/* Your own video: floating bottom-right */
-.localVideo {
-  position: absolute;
-  right: 1.2rem;
-  bottom: 6.5rem;
-  width: 240px;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  background: #000;
-  border-radius: 16px;
-  border: 2px solid #FF9839;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+.videoTile video.mirror {
   transform: scaleX(-1);
-  z-index: 5;
 }
 
-.localVideo.sharing {
+/* hidden but still playing, so the audio keeps working */
+.videoTile video.videoHidden,
+.lobbyPreview video.videoHidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Camera off -> initials */
+.avatarWrap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 40%, #2b2e39, #14161c);
+}
+
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 96px;
+  font-size: 2.2rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #fff;
+  background: linear-gradient(135deg, #FF9839, #D97500);
+  border-radius: 50%;
+  box-shadow: 0 10px 30px rgba(217, 117, 0, 0.45);
+}
+
+@supports (width: 1cqmin) {
+  .videoTile .avatar {
+    width: clamp(56px, 38cqmin, 160px);
+    height: clamp(56px, 38cqmin, 160px);
+    font-size: clamp(1.2rem, 14cqmin, 3.4rem);
+  }
+}
+
+/* Name + mic/camera status */
+.tileInfo {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: calc(100% - 20px);
+  padding: 0.3rem 0.75rem;
+  font-size: 0.85rem;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border-radius: 999px;
+}
+
+.tileName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.statusIcon {
+  display: flex;
+  flex-shrink: 0;
+  font-size: 1.05rem;
+}
+
+.statusIcon.on  { color: #4ade80; }
+.statusIcon.off { color: #ff5d61; }
+
+.presentBadge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.8rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(135deg, #FF9839, #D97500);
+  border-radius: 999px;
+}
+
+.videoTile.presenting {
+  border: 2px solid #FF9839;
+}
+
+.videoTile.presenting video {
+  object-fit: contain; /* show the whole shared screen */
+  background: #000;
+}
+
+.waitingHint {
+  position: absolute;
+  top: -50px; /* sits in the middle of the top bar, not over the video */
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  padding: 0.5rem 1.1rem;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+}
+
+/* Presentation layout: big stage + strip of the others */
+.stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 12px;
+  padding: 1rem 1rem 6.5rem;
+}
+
+.stageMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.stageMain .videoTile {
+  flex: 1;
+}
+
+.stageStrip {
+  width: 240px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.stageStrip .videoTile {
+  flex: none;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+.participantCount {
+  margin-left: 0.8rem;
+  padding: 0.2rem 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: #FF9839;
+  -webkit-text-fill-color: #FF9839;
+  background: rgba(255, 152, 57, 0.12);
+  border: 1px solid rgba(255, 152, 57, 0.4);
+  border-radius: 999px;
+}
+
+/* lobby: warning + avatar */
+.lobbyCard .mediaWarning {
+  margin: 1rem 0 0;
+  padding: 0.6rem 0.9rem;
+  font-size: 0.85rem;
+  color: #ffd08a;
+  background: rgba(255, 152, 57, 0.12);
+  border: 1px solid rgba(255, 152, 57, 0.4);
+  border-radius: 10px;
+}
+
+.lobbyPreview .avatar {
+  width: 110px;
+  height: 110px;
+  font-size: 2.4rem;
+}
+
+.ctrlBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
   transform: none;
 }
 
@@ -425,14 +592,49 @@
   .roomTopBar { padding: 0.7rem 1rem; }
 
   .videoGrid {
-    grid-template-columns: 1fr;
+    gap: 8px;
     padding: 0.8rem 0.8rem 6.5rem;
   }
 
-  .localVideo {
-    width: 120px;
-    right: 0.8rem;
-    bottom: 6.2rem;
+  .roomTitle {
+    font-size: 1rem;
+    white-space: nowrap;
+  }
+
+  .participantCount {
+    margin-left: 0.4rem;
+  }
+
+  .copyBtn {
+    font-size: 0.8rem;
+    padding: 0.4rem 0.8rem;
+    max-width: 45vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .waitingHint {
+    top: 0.6rem; /* top bar is crowded on phones, so show it over the video */
+    font-size: 0.8rem;
+  }
+
+  .stage {
+    flex-direction: column;
+    padding: 0.8rem 0.8rem 6.5rem;
+  }
+
+  .stageStrip {
+    width: auto;
+    height: 96px;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .stageStrip .videoTile {
+    width: auto;
+    height: 100%;
   }
 
   .controls { gap: 0.5rem; padding: 0.6rem 0.8rem; }
