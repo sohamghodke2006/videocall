@@ -11,7 +11,7 @@ import ChatIcon from '@mui/icons-material/Chat';
 import CallEndIcon from '@mui/icons-material/CallEnd';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import SendIcon from '@mui/icons-material/Send';
-import '../styles/videoMeet.css';
+import styles from '../styles/videoComponent.module.css';
 
 // true  = MY OWN tile is mirrored like a real mirror (my right hand appears on the right).
 // false = my own tile shows the raw camera image (my right hand appears on the left).
@@ -122,33 +122,33 @@ function StreamVideo({ stream, muted = false, className = '', mirror = false }) 
 function Tile({ name, stream, local, micOn, camOn, sharing, mirror, style }) {
     const showVideo = !!stream && (sharing || camOn);
     return (
-        <div className={`videoTile ${sharing ? 'presenting' : ''}`} style={style}>
+        <div className={`${styles.videoTile} ${sharing ? styles.presenting : ''}`} style={style}>
             {/* the <video> stays mounted (just hidden) so remote audio keeps playing */}
             <StreamVideo
                 stream={stream}
                 muted={local}
-                className={showVideo ? '' : 'videoHidden'}
+                className={showVideo ? '' : styles.videoHidden}
                 mirror={mirror}
             />
 
             {!showVideo && (
-                <div className="avatarWrap">
-                    <div className="avatar">{getInitials(name)}</div>
+                <div className={styles.avatarWrap}>
+                    <div className={styles.avatar}>{getInitials(name)}</div>
                 </div>
             )}
 
             {sharing && (
-                <span className="presentBadge">
+                <span className={styles.presentBadge}>
                     <ScreenShareIcon fontSize="inherit" /> Presenting
                 </span>
             )}
 
-            <div className="tileInfo">
-                <span className="tileName">{name}{local ? ' (You)' : ''}</span>
-                <span className={`statusIcon ${micOn ? 'on' : 'off'}`} title={micOn ? 'Mic on' : 'Mic off'}>
+            <div className={styles.tileInfo}>
+                <span className={styles.tileName}>{name}{local ? ' (You)' : ''}</span>
+                <span className={`${styles.statusIcon} ${micOn ? styles.on : styles.off}`} title={micOn ? 'Mic on' : 'Mic off'}>
                     {micOn ? <MicIcon fontSize="inherit" /> : <MicOffIcon fontSize="inherit" />}
                 </span>
-                <span className={`statusIcon ${camOn ? 'on' : 'off'}`} title={camOn ? 'Camera on' : 'Camera off'}>
+                <span className={`${styles.statusIcon} ${camOn ? styles.on : styles.off}`} title={camOn ? 'Camera on' : 'Camera off'}>
                     {camOn ? <VideocamIcon fontSize="inherit" /> : <VideocamOffIcon fontSize="inherit" />}
                 </span>
             </div>
@@ -561,15 +561,15 @@ export default function VideoMeet() {
     /* ---------------- Lobby ---------------- */
     if (inLobby) {
         return (
-            <div className="meetPage">
-                <div className="lobby">
-                    <div className="lobbyCard">
-                        <span className="lobbyCode">Room: {url}</span>
+            <div className={styles.meetPage}>
+                <div className={styles.lobby}>
+                    <div className={styles.lobbyCard}>
+                        <span className={styles.lobbyCode}>Room: {url}</span>
                         <h2>Enter the Lobby</h2>
                         <p>Choose a name and check your camera before joining.</p>
 
                         <input
-                            className="lobbyInput"
+                            className={styles.lobbyInput}
                             placeholder="Your name (e.g. Soham Ghodke)"
                             value={username}
                             onChange={(e) => setUsername(e.target.value)}
@@ -577,10 +577,10 @@ export default function VideoMeet() {
                             autoFocus
                         />
 
-                        {mediaError && <p className="mediaWarning">{mediaError}</p>}
+                        {mediaError && <p className={styles.mediaWarning}>{mediaError}</p>}
 
                         <button
-                            className="primaryBtn"
+                            className={styles.primaryBtn}
                             disabled={!username.trim() || !mediaChecked}
                             onClick={joinMeeting}
                         >
@@ -588,14 +588,14 @@ export default function VideoMeet() {
                         </button>
                     </div>
 
-                    <div className="lobbyPreview">
-                        <StreamVideo stream={localStream} muted mirror={MIRROR_SELF_VIEW} className={hasVideo ? '' : 'videoHidden'} />
+                    <div className={styles.lobbyPreview}>
+                        <StreamVideo stream={localStream} muted mirror={MIRROR_SELF_VIEW} className={hasVideo ? '' : styles.videoHidden} />
                         {mediaChecked && !hasVideo && (
-                            <div className="avatarWrap">
-                                <div className="avatar">{getInitials(username || 'You')}</div>
+                            <div className={styles.avatarWrap}>
+                                <div className={styles.avatar}>{getInitials(username || 'You')}</div>
                             </div>
                         )}
-                        <span className="previewLabel">{username || 'You'}</span>
+                        <span className={styles.previewLabel}>{username || 'You'}</span>
                     </div>
                 </div>
             </div>
@@ -651,49 +651,49 @@ export default function VideoMeet() {
     );
 
     return (
-        <div className="meetPage">
-            <div className="room">
-                <div className="roomTopBar">
-                    <div className="roomTitle">
+        <div className={styles.meetPage}>
+            <div className={styles.room}>
+                <div className={styles.roomTopBar}>
+                    <div className={styles.roomTitle}>
                         <VideocamIcon sx={{ color: '#FF9839' }} /> Video Call
-                        <span className="participantCount">{count} in call</span>
+                        <span className={styles.participantCount}>{count} in call</span>
                     </div>
-                    <button className="copyBtn" onClick={copyLink}>
+                    <button className={styles.copyBtn} onClick={copyLink}>
                         <ContentCopyIcon fontSize="small" />
                         {copied ? 'Link copied!' : `Room: ${url}`}
                     </button>
                 </div>
 
-                <div className="roomBody">
+                <div className={styles.roomBody}>
                     {count === 1 && (
-                        <div className="waitingHint">
+                        <div className={styles.waitingHint}>
                             Waiting for others to join... share the room link.
                         </div>
                     )}
 
                     {presenter ? (
                         /* someone is presenting: big stage + small strip of everybody else */
-                        <div className="stage">
-                            <div className="stageMain">{renderTile(presenter)}</div>
-                            <div className="stageStrip">
+                        <div className={styles.stage}>
+                            <div className={styles.stageMain}>{renderTile(presenter)}</div>
+                            <div className={styles.stageStrip}>
                                 {tiles.filter((t) => t.id !== presenter.id).map((t) => renderTile(t))}
                             </div>
                         </div>
                     ) : (
-                        <div className="videoGrid" ref={setGridEl}>
+                        <div className={styles.videoGrid} ref={setGridEl}>
                             {tiles.map((t) => renderTile(t, gridTileStyle))}
                         </div>
                     )}
 
                     {showChat && (
-                        <div className="chatPanel">
-                            <div className="chatHeader">Chat</div>
-                            <div className="chatMessages">
+                        <div className={styles.chatPanel}>
+                            <div className={styles.chatHeader}>Chat</div>
+                            <div className={styles.chatMessages}>
                                 {messages.length === 0 ? (
-                                    <p className="chatEmpty">No messages yet</p>
+                                    <p className={styles.chatEmpty}>No messages yet</p>
                                 ) : (
                                     messages.map((m, i) => (
-                                        <div key={i} className={`chatMsg ${m.mine ? 'mine' : ''}`}>
+                                        <div key={i} className={`${styles.chatMsg} ${m.mine ? styles.mine : ''}`}>
                                             <strong>{m.mine ? 'You' : m.sender}</strong>
                                             {m.text}
                                         </div>
@@ -701,14 +701,14 @@ export default function VideoMeet() {
                                 )}
                                 <div ref={chatEndRef} />
                             </div>
-                            <form className="chatInputRow" onSubmit={sendMessage}>
+                            <form className={styles.chatInputRow} onSubmit={sendMessage}>
                                 <input
-                                    className="lobbyInput"
+                                    className={styles.lobbyInput}
                                     placeholder="Type a message"
                                     value={newMessage}
                                     onChange={(e) => setNewMessage(e.target.value)}
                                 />
-                                <button className="sendBtn" type="submit" aria-label="Send">
+                                <button className={styles.sendBtn} type="submit" aria-label="Send">
                                     <SendIcon fontSize="small" />
                                 </button>
                             </form>
@@ -717,9 +717,9 @@ export default function VideoMeet() {
                 </div>
 
                 {/* Controls */}
-                <div className="controls">
+                <div className={styles.controls}>
                     <button
-                        className={`ctrlBtn ${micOn ? '' : 'off'}`}
+                        className={`${styles.ctrlBtn} ${micOn ? '' : styles.off}`}
                         onClick={toggleMic}
                         disabled={!hasAudio}
                         title={hasAudio ? 'Microphone' : 'No microphone available'}
@@ -728,7 +728,7 @@ export default function VideoMeet() {
                         {micOn ? <MicIcon /> : <MicOffIcon />}
                     </button>
                     <button
-                        className={`ctrlBtn ${camOn ? '' : 'off'}`}
+                        className={`${styles.ctrlBtn} ${camOn ? '' : styles.off}`}
                         onClick={toggleCam}
                         disabled={!hasVideo}
                         title={hasVideo ? 'Camera' : 'No camera available'}
@@ -738,18 +738,18 @@ export default function VideoMeet() {
                     </button>
                     {canShare && (
                         <button
-                            className={`ctrlBtn ${sharing ? 'active' : ''}`}
+                            className={`${styles.ctrlBtn} ${sharing ? styles.active : ''}`}
                             onClick={toggleScreen}
                             aria-label="Share screen"
                         >
                             {sharing ? <StopScreenShareIcon /> : <ScreenShareIcon />}
                         </button>
                     )}
-                    <button className={`ctrlBtn ${showChat ? 'active' : ''}`} onClick={toggleChat} aria-label="Toggle chat">
+                    <button className={`${styles.ctrlBtn} ${showChat ? styles.active : ''}`} onClick={toggleChat} aria-label="Toggle chat">
                         <ChatIcon />
-                        {unread > 0 && <span className="badge">{unread}</span>}
+                        {unread > 0 && <span className={styles.badge}>{unread}</span>}
                     </button>
-                    <button className="ctrlBtn endCall" onClick={endCall} aria-label="End call">
+                    <button className={`${styles.ctrlBtn} ${styles.endCall}`} onClick={endCall} aria-label="End call">
                         <CallEndIcon />
                     </button>
                 </div>
