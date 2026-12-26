@@ -13,6 +13,14 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import SendIcon from '@mui/icons-material/Send';
 import '../styles/videoMeet.css';
 
+// true  = MY OWN tile is mirrored like a real mirror (my right hand appears on the right).
+// false = my own tile shows the raw camera image (my right hand appears on the left).
+const MIRROR_SELF_VIEW = true;
+
+// Other people are shown exactly as they really look to you (not flipped).
+// Only set this to true if you test alone with several tabs and want every tab mirrored.
+const MIRROR_OTHERS = false;
+
 // Your backend runs on port 3000 (PORT is not set in .env, so app.js falls back to 3000)
 const SERVER_URL = 'http://localhost:3000';
 
@@ -57,19 +65,33 @@ function bestTileSize(n, W, H, gap) {
 }
 
 /* Ask for camera + mic. If one of them fails, still try the other one. */
+// 640x360 is plenty for a tile in a group call and is much lighter than HD
+const VIDEO_CONSTRAINTS = { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } };
+const AUDIO_CONSTRAINTS = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+
+/* The more people in the call, the less video each of us sends to each person.
+   (In this kind of call you upload your video once PER person, so it adds up fast.) */
+function qualityFor(n) {
+    if (n <= 2) return { maxBitrate: 1_200_000, scale: 1, fps: 30 };
+    if (n <= 4) return { maxBitrate: 700_000, scale: 1, fps: 24 };
+    if (n <= 6) return { maxBitrate: 400_000, scale: 1.5, fps: 20 };
+    if (n <= 9) return { maxBitrate: 250_000, scale: 2, fps: 15 };
+    return { maxBitrate: 150_000, scale: 3, fps: 12 };
+}
+
 async function acquireMedia() {
     const gum = (c) => navigator.mediaDevices.getUserMedia(c);
 
     try {
-        return { stream: await gum({ video: true, audio: true }), error: '' };
+        return { stream: await gum({ video: VIDEO_CONSTRAINTS, audio: AUDIO_CONSTRAINTS }), error: '' };
     } catch (err) {
         console.log('Media error:', err);
     }
 
     const tracks = [];
     const problems = [];
-    try { tracks.push(...(await gum({ audio: true })).getTracks()); } catch { problems.push('microphone'); }
-    try { tracks.push(...(await gum({ video: true })).getTracks()); } catch { problems.push('camera'); }
+    try { tracks.push(...(await gum({ audio: AUDIO_CONSTRAINTS })).getTracks()); } catch { problems.push('microphone'); }
+    try { tracks.push(...(await gum({ video: VIDEO_CONSTRAINTS })).getTracks()); } catch { problems.push('camera'); }
 
     return {
         stream: tracks.length ? new MediaStream(tracks) : null,
@@ -80,11 +102,19 @@ async function acquireMedia() {
 }
 
 /* A <video> that follows a MediaStream */
-function StreamVideo({ stream, muted = false, className = '' }) {
+function StreamVideo({ stream, muted = false, className = '', mirror = false }) {
     const ref = useRef(null);
+
     useEffect(() => {
         if (ref.current) ref.current.srcObject = stream || null;
     }, [stream]);
+
+    // Other people's video is NEVER flipped; only my own preview is mirrored (like a real mirror).
+    // Set with "important" so no leftover CSS rule can flip somebody else's video.
+    useEffect(() => {
+        ref.current?.style.setProperty('transform', mirror ? 'scaleX(-1)' : 'none', 'important');
+    }, [mirror]);
+
     return <video ref={ref} className={className} autoPlay playsInline muted={muted} />;
 }
 
@@ -97,7 +127,8 @@ function Tile({ name, stream, local, micOn, camOn, sharing, mirror, style }) {
             <StreamVideo
                 stream={stream}
                 muted={local}
-                className={`${showVideo ? '' : 'videoHidden'} ${mirror ? 'mirror' : ''}`}
+                className={showVideo ? '' : 'videoHidden'}
+                mirror={mirror}
             />
 
             {!showVideo && (
@@ -137,6 +168,8 @@ export default function VideoMeet() {
     const peersRef = useRef({});             // socketId -> RTCPeerConnection
     const pendingIceRef = useRef({});        // ICE candidates that arrived too early
     const showChatRef = useRef(false);
+    const qualityBusyRef = useRef(false);
+    const qualityAgainRef = useRef(false);
     const chatEndRef = useRef(null);
     // what I tell everybody else about myself
     const myInfoRef = useRef({ name: '', micOn: true, camOn: true, sharing: false });
@@ -222,6 +255,11 @@ export default function VideoMeet() {
         };
     }, []);
 
+    // people joined / left, or I started / stopped presenting -> adjust quality
+    useEffect(() => {
+        applyQuality();
+    }, [peerIds.length, sharing]);
+
     useEffect(() => {
         chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages, showChat]);
@@ -244,6 +282,51 @@ export default function VideoMeet() {
         });
     };
 
+    // Lower the video quality we SEND as the call gets bigger (keeps CPU and upload under control).
+    // Runs one at a time: two overlapping runs would break each other's setParameters().
+    const applyQuality = async () => {
+        if (qualityBusyRef.current) {
+            qualityAgainRef.current = true; // run once more when the current run is done
+            return;
+        }
+        qualityBusyRef.current = true;
+        try {
+            do {
+                qualityAgainRef.current = false;
+
+                const n = Object.keys(peersRef.current).length + 1;
+                const q = qualityFor(n);
+                const presenting = !!screenTrackRef.current;
+
+                for (const pc of Object.values(peersRef.current)) {
+                    for (const t of pc.getTransceivers()) {
+                        if (t.receiver.track.kind !== 'video' || !t.sender) continue;
+                        try {
+                            const params = t.sender.getParameters();
+                            if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+                            const enc = params.encodings[0];
+                            if (presenting) {
+                                // a shared screen needs sharp text, but not many frames
+                                enc.maxBitrate = 1_500_000;
+                                enc.scaleResolutionDownBy = 1;
+                                enc.maxFramerate = 15;
+                            } else {
+                                enc.maxBitrate = q.maxBitrate;
+                                enc.scaleResolutionDownBy = q.scale;
+                                enc.maxFramerate = q.fps;
+                            }
+                            await t.sender.setParameters(params);
+                        } catch (err) {
+                            console.log('Quality error:', err.message);
+                        }
+                    }
+                }
+            } while (qualityAgainRef.current);
+        } finally {
+            qualityBusyRef.current = false;
+        }
+    };
+
     const createPeer = (id) => {
         if (peersRef.current[id]) return peersRef.current[id];
 
@@ -253,6 +336,10 @@ export default function VideoMeet() {
             if (e.candidate) {
                 socketRef.current.emit('signal', id, JSON.stringify({ ice: e.candidate }));
             }
+        };
+
+        pc.onconnectionstatechange = () => {
+            if (pc.connectionState === 'connected') applyQuality();
         };
 
         pc.ontrack = (e) => {
@@ -430,6 +517,7 @@ export default function VideoMeet() {
         try {
             const screen = await navigator.mediaDevices.getDisplayMedia({ video: true });
             const track = screen.getVideoTracks()[0];
+            track.contentHint = 'detail';
             screenTrackRef.current = track;
             replaceVideoTrack(track);
             setScreenStream(screen);
@@ -501,7 +589,7 @@ export default function VideoMeet() {
                     </div>
 
                     <div className="lobbyPreview">
-                        <StreamVideo stream={localStream} muted className={hasVideo ? '' : 'videoHidden'} />
+                        <StreamVideo stream={localStream} muted mirror={MIRROR_SELF_VIEW} className={hasVideo ? '' : 'videoHidden'} />
                         {mediaChecked && !hasVideo && (
                             <div className="avatarWrap">
                                 <div className="avatar">{getInitials(username || 'You')}</div>
@@ -524,7 +612,7 @@ export default function VideoMeet() {
             micOn,
             camOn,
             sharing,
-            mirror: !sharing,
+            mirror: MIRROR_SELF_VIEW && !sharing,
         },
         ...peerIds.map((id) => {
             const info = peerInfo[id] || {};
@@ -536,7 +624,7 @@ export default function VideoMeet() {
                 micOn: info.micOn ?? true,
                 camOn: info.camOn ?? true,
                 sharing: !!info.sharing,
-                mirror: false,
+                mirror: MIRROR_OTHERS,
             };
         }),
     ];
