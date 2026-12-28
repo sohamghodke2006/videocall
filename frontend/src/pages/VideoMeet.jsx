@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import VideocamIcon from '@mui/icons-material/Videocam';
@@ -12,19 +12,14 @@ import CallEndIcon from '@mui/icons-material/CallEnd';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import SendIcon from '@mui/icons-material/Send';
 import styles from '../styles/videoComponent.module.css';
+import server from "../environment";
 
-// true  = MY OWN tile is mirrored like a real mirror (my right hand appears on the right).
-// false = my own tile shows the raw camera image (my right hand appears on the left).
 const MIRROR_SELF_VIEW = true;
 
-// Other people are shown exactly as they really look to you (not flipped).
-// Only set this to true if you test alone with several tabs and want every tab mirrored.
 const MIRROR_OTHERS = false;
 
-// Your backend runs on port 3000 (PORT is not set in .env, so app.js falls back to 3000)
-const SERVER_URL = 'http://localhost:3000';
+const SERVER_URL = server;
 
-// STUN finds your public address. For users on different networks add a TURN server here too.
 const ICE_CONFIG = {
     iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
@@ -32,7 +27,6 @@ const ICE_CONFIG = {
     ],
 };
 
-/* "Soham Ghodke" -> "SG", "Soham" -> "S" */
 const getInitials = (name = '') => {
     const parts = name.trim().split(/\s+/).filter(Boolean);
     if (parts.length === 0) return '?';
@@ -40,14 +34,11 @@ const getInitials = (name = '') => {
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 };
 
-/* Picks the arrangement (columns x rows, 16:9 or 3:4) that gives the biggest tiles.
-   All tiles get exactly the same size, and the last row is centered by CSS. */
 function bestTileSize(n, W, H, gap) {
     if (!W || !H || n < 1) return { w: 320, h: 180 };
     const MAX_W = 1100;
     let best = { w: 0, h: 0, area: 0 };
 
-    // wide screens: always 16:9. Tall screens (phones): also allow portrait 3:4 tiles.
     const ratios = W >= H ? [16 / 9] : [16 / 9, 3 / 4];
 
     for (const ratio of ratios) {
@@ -64,13 +55,9 @@ function bestTileSize(n, W, H, gap) {
     return { w: Math.floor(best.w), h: Math.floor(best.h) };
 }
 
-/* Ask for camera + mic. If one of them fails, still try the other one. */
-// 640x360 is plenty for a tile in a group call and is much lighter than HD
 const VIDEO_CONSTRAINTS = { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } };
 const AUDIO_CONSTRAINTS = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 
-/* The more people in the call, the less video each of us sends to each person.
-   (In this kind of call you upload your video once PER person, so it adds up fast.) */
 function qualityFor(n) {
     if (n <= 2) return { maxBitrate: 1_200_000, scale: 1, fps: 30 };
     if (n <= 4) return { maxBitrate: 700_000, scale: 1, fps: 24 };
@@ -101,7 +88,6 @@ async function acquireMedia() {
     };
 }
 
-/* A <video> that follows a MediaStream */
 function StreamVideo({ stream, muted = false, className = '', mirror = false }) {
     const ref = useRef(null);
 
@@ -109,8 +95,6 @@ function StreamVideo({ stream, muted = false, className = '', mirror = false }) 
         if (ref.current) ref.current.srcObject = stream || null;
     }, [stream]);
 
-    // Other people's video is NEVER flipped; only my own preview is mirrored (like a real mirror).
-    // Set with "important" so no leftover CSS rule can flip somebody else's video.
     useEffect(() => {
         ref.current?.style.setProperty('transform', mirror ? 'scaleX(-1)' : 'none', 'important');
     }, [mirror]);
@@ -118,7 +102,6 @@ function StreamVideo({ stream, muted = false, className = '', mirror = false }) 
     return <video ref={ref} className={className} autoPlay playsInline muted={muted} />;
 }
 
-/* One participant (me or somebody else) */
 function Tile({ name, stream, local, micOn, camOn, sharing, mirror, style }) {
     const showVideo = !!stream && (sharing || camOn);
     return (
@@ -171,7 +154,6 @@ export default function VideoMeet() {
     const qualityBusyRef = useRef(false);
     const qualityAgainRef = useRef(false);
     const chatEndRef = useRef(null);
-    // what I tell everybody else about myself
     const myInfoRef = useRef({ name: '', micOn: true, camOn: true, sharing: false });
 
     const [inLobby, setInLobby] = useState(true);
@@ -194,7 +176,6 @@ export default function VideoMeet() {
     const [unread, setUnread] = useState(0);
     const [copied, setCopied] = useState(false);
 
-    // size of the area available for the video grid
     const [gridEl, setGridEl] = useState(null);
     const [gridBox, setGridBox] = useState(null);
 
@@ -252,6 +233,7 @@ export default function VideoMeet() {
             socketRef.current?.disconnect();
             Object.values(peersRef.current).forEach((pc) => pc.close());
             peersRef.current = {};
+            screenTrackRef.current?.stop();
         };
     }, []);
 
@@ -282,8 +264,6 @@ export default function VideoMeet() {
         });
     };
 
-    // Lower the video quality we SEND as the call gets bigger (keeps CPU and upload under control).
-    // Runs one at a time: two overlapping runs would break each other's setParameters().
     const applyQuality = async () => {
         if (qualityBusyRef.current) {
             qualityAgainRef.current = true; // run once more when the current run is done
@@ -420,6 +400,16 @@ export default function VideoMeet() {
                 pendingIceRef.current[fromId] = [];
 
                 if (signal.sdp.type === 'offer') {
+                    // make sure the slots used by this connection can also send
+                    pc.getTransceivers().forEach((t) => {
+                        if (!t.mid) return; // not part of this connection
+                        t.direction = 'sendrecv';
+                        t.sender.setStreams?.(streamRef.current || fallbackStreamRef.current);
+                        if (t.receiver.track.kind === 'video' && screenTrackRef.current) {
+                            t.sender.replaceTrack(screenTrackRef.current);
+                        }
+                    });
+
                     const answer = await pc.createAnswer();
                     await pc.setLocalDescription(answer);
                     socketRef.current.emit(
@@ -457,7 +447,7 @@ export default function VideoMeet() {
 
     /* ---------- join the room ---------- */
     const joinMeeting = () => {
-        if (!username.trim()) return;
+        if (!username.trim() || socketRef.current) return;
 
         myInfoRef.current = { ...myInfoRef.current, name: username.trim() };
 
@@ -469,6 +459,10 @@ export default function VideoMeet() {
             socket.emit('join-call', url);
         });
         socket.on('connect_error', (err) => console.log('Socket error:', err.message));
+        // drop old connections so a reconnect starts clean
+        socket.on('disconnect', () => {
+            Object.keys(peersRef.current).forEach(handleUserLeft);
+        });
         socket.on('user-joined', handleUserJoined);
         socket.on('signal', handleSignal);
         socket.on('user-left', handleUserLeft);
@@ -533,7 +527,7 @@ export default function VideoMeet() {
     const sendMessage = (e) => {
         e.preventDefault();
         if (!newMessage.trim()) return;
-        socketRef.current?.emit('chat-message', newMessage, username);
+        socketRef.current?.emit('chat-message', newMessage, username.trim());
         setNewMessage('');
     };
 
@@ -544,9 +538,13 @@ export default function VideoMeet() {
     };
 
     const copyLink = async () => {
-        await navigator.clipboard.writeText(window.location.href);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
+        try {
+            await navigator.clipboard.writeText(window.location.href);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        } catch (err) {
+            console.log('Copy error:', err);
+        }
     };
 
     const endCall = () => {

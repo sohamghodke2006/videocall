@@ -1,7 +1,7 @@
-const IS_PROD = false;
+const IS_PROD = true;
 
-// const server = IS_PROD
-//   ? "https://your-backend-url.onrender.com" // your deployed backend
-//   : "http://localhost:8000";                // your local backend
+const server = IS_PROD
+    ? "https://videocall-zixk.onrender.com"
+    : "http://localhost:3000";
 
 export default server;
